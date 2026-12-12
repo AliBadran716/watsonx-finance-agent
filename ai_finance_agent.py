@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 from ibm_watsonx_ai.foundation_models import ModelInference
 from ibm_watsonx_ai.metanames import GenTextParamsMetaNames as GenParams
-from ibm_watson_machine_learning.foundation_models.extensions.langchain import WatsonxLLM
+from langchain_ibm import WatsonxLLM
 
 from langchain.agents import create_react_agent, AgentExecutor
 from langchain_core.prompts import PromptTemplate
@@ -41,10 +41,55 @@ API_KEY = _require("WATSONX_API_KEY", os.getenv("WATSONX_API_KEY"))
 PROJECT_ID = _require("WATSONX_PROJECT_ID", os.getenv("WATSONX_PROJECT_ID"))
 MODEL_ID = _require("WATSONX_MODEL_ID", os.getenv("WATSONX_MODEL_ID"))
 URL = _require("WATSONX_URL", os.getenv("WATSONX_URL"))
-LANGSMITH_API_KEY = _require("LANGSMITH_API_KEY", os.getenv("LANGSMITH_API_KEY"))
+# LangSmith is optional: without a key the agent uses the local prompt below
+LANGSMITH_API_KEY = os.getenv("LANGSMITH_API_KEY")
+LANGSMITH_PROMPT_NAME = os.getenv("LANGSMITH_PROMPT_NAME", "multi-agent-finance-prompt")
 
 # --- Initialize LangSmith client for prompt management and tracking ---
-client = Client(api_key=LANGSMITH_API_KEY)
+client = Client(api_key=LANGSMITH_API_KEY) if LANGSMITH_API_KEY else None
+
+# Local ReAct prompt, used when the LangSmith prompt can't be pulled
+LOCAL_PROMPT = PromptTemplate.from_template(
+    """You are a careful financial research assistant. Use the tools to look up
+current data before answering, cite what the tools returned, and say plainly
+when data is missing. You give information, not financial advice.
+
+You have access to the following tools:
+
+{tools}
+
+Use this format:
+
+Question: the input question you must answer
+Thought: think about what to do next
+Action: the action to take, one of [{tool_names}]
+Action Input: the input to the action
+Observation: the result of the action
+... (Thought/Action/Action Input/Observation can repeat)
+Thought: I now know the final answer
+Final Answer: a structured answer covering market data, news and sentiment,
+risks, and a short summary
+
+Previous conversation:
+{chat_history}
+
+Question: {input}
+Thought:{agent_scratchpad}"""
+)
+
+
+def load_prompt():
+    """
+    Returns the LangSmith prompt if it can be pulled, otherwise the local prompt.
+    Returns:
+        tuple: (prompt, is_local)
+    """
+    if client is not None:
+        try:
+            return client.pull_prompt(LANGSMITH_PROMPT_NAME), False
+        except Exception as e:  # network error, missing prompt, bad key
+            print(f"Could not pull LangSmith prompt ({e}); using the local prompt.")
+    return LOCAL_PROMPT, True
 
 # --- Configuration parameters for the language model inference ---
 parameters = {
@@ -71,7 +116,7 @@ def get_watsonx_llm(params=None):
         params=params,
         project_id=PROJECT_ID,
     )
-    return WatsonxLLM(model=mi)
+    return WatsonxLLM(watsonx_model=mi)
 
 
 def build_single_agent():
@@ -85,13 +130,14 @@ def build_single_agent():
     # Instantiate the language model with predefined parameters
     llm = get_watsonx_llm(parameters)
 
-    # Retrieve the custom prompt template stored on LangSmith
-    format_prompt = client.pull_prompt("multi-agent-finance-prompt")
+    # Retrieve the custom prompt template stored on LangSmith (or the local one)
+    format_prompt, is_local = load_prompt()
 
-    # Set up conversational memory to maintain chat history across turns
+    # Set up conversational memory to maintain chat history across turns.
+    # The local prompt is a plain string template, so it takes history as text.
     memory = ConversationBufferMemory(
         memory_key="chat_history",
-        return_messages=True
+        return_messages=not is_local
     )
 
     # Define the tools the agent can use to answer queries
@@ -109,6 +155,7 @@ def build_single_agent():
         agent=agent,
         tools=tools,
         memory=memory,
+        handle_parsing_errors=True,  # Recover when the model breaks the ReAct format
         verbose=True  # Print detailed info during execution
     )
 
