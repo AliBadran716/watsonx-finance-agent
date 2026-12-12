@@ -24,7 +24,7 @@ The agent uses multiple tools (DuckDuckGo, Yahoo Finance, yFinance) with convers
 **Clone the repo and install dependencies:**
 
 ```bash
-git clone https://github.com/your-username/watsonx-finance-agent.git
+git clone https://github.com/AliBadran716/watsonx-finance-agent.git
 cd watsonx-finance-agent
 pip install -r requirements.txt
 ```
@@ -33,15 +33,21 @@ pip install -r requirements.txt
 
 ## ⚙️ Environment Setup
 
-Create a `.env` file in the root folder with the following keys:
+Copy `.env.example` to `.env` and fill in your keys:
+
+```bash
+cp .env.example .env
+```
 
 ```env
 WATSONX_API_KEY=your_watsonx_api_key
 WATSONX_PROJECT_ID=your_project_id
 WATSONX_MODEL_ID=your_model_id
 WATSONX_URL=your_watsonx_url
-LANGSMITH_API_KEY=your_langsmith_api_key
+LANGSMITH_API_KEY=your_langsmith_api_key   # optional
 ```
+
+`LANGSMITH_API_KEY` is optional. Without it, or if the LangSmith prompt can't be pulled, the agent falls back to a built-in ReAct prompt in `ai_finance_agent.py`.
 
 ---
 
@@ -56,7 +62,7 @@ python ai_finance_agent.py
 ```bash
 python app.py
 ```
-This will launch a local app at [http://127.0.0.1:7860](http://127.0.0.1:7860).
+This will launch a local app at [http://127.0.0.1:7860](http://127.0.0.1:7860). Each browser session gets its own agent and memory, and **Clear Chat** resets both.
 
 ---
 
@@ -87,6 +93,12 @@ This will launch a local app at [http://127.0.0.1:7860](http://127.0.0.1:7860).
 
 ✨ PRs and issues are welcome!  
 💬 Please open a discussion for major changes before submitting.
+
+---
+
+## ⚠️ Disclaimer
+
+This project is for learning and research. Its answers come from a language model and public data sources that can be wrong or out of date. It is not financial advice.
 
 ---
 
