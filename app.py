@@ -1,22 +1,27 @@
 import gradio as gr
 from ai_finance_agent import build_single_agent  # Import the function to build the finance agent
 
-# Build the finance agent once at startup to handle queries efficiently
-agent = build_single_agent()
+# Each browser session gets its own agent (and so its own memory), so users
+# don't see each other's conversations. The agent is built on first use.
 
-def chat_fn(message, history):
+def chat_fn(message, history, agent):
     """
     Handle chat interactions between user and finance agent.
     
     Args:
         message (str): The latest user input message.
         history (list): List of (user, bot) message tuples representing the conversation history.
-        
+        agent (AgentExecutor | None): This session's agent, or None before the first message.
+
     Returns:
-        tuple:
-            history (list): Updated conversation history including current turn.
-            history (list): Duplicate of updated history for Gradio outputs (chatbot display and latest answer).
+        tuple: updated history, the latest answer, and this session's agent.
     """
+    if not message or not message.strip():
+        return history or [], "", agent
+
+    if agent is None:
+        agent = build_single_agent()
+
     # Initialize history if it is None (first interaction)
     if history is None:
         history = []
@@ -28,14 +33,17 @@ def chat_fn(message, history):
     # Append the latest user message and agent answer to the chat history
     history.append((message, answer))
 
-    # Return the updated history twice to update both chatbot and latest answer display
-    return history, history
+    # Update the chatbot display, the latest answer box and the session's agent
+    return history, answer, agent
 
 
 # Create Gradio Blocks interface to build a custom layout with CSS styling
 with gr.Blocks(css=".gradio-container {font-family: 'Segoe UI', sans-serif;}") as finance_app:
     # Header description for the app
-    gr.Markdown("## 💹 Finance Assistant with Memory\nAsk about stocks, finance news, or general info. The bot remembers context.")
+    gr.Markdown("## 💹 Finance Assistant with Memory\nAsk about stocks, finance news, or general info. The bot remembers context.\n\n_For information only, not financial advice._")
+
+    # Per-session agent
+    agent_state = gr.State(None)
 
     # Layout with two columns: chat interface and latest response display
     with gr.Row():
@@ -71,16 +79,17 @@ with gr.Blocks(css=".gradio-container {font-family: 'Segoe UI', sans-serif;}") a
     # update chatbot display and latest answer box, and show progress indicator
     submit_btn.click(
         chat_fn,
-        inputs=[query, chatbot],
-        outputs=[chatbot, response_box],
+        inputs=[query, chatbot, agent_state],
+        outputs=[chatbot, response_box, agent_state],
         show_progress="full"
     )
 
-    # On clear button click: reset chatbot history and latest answer box to empty
+    # On clear button click: reset the chat, the answer box and the agent's memory
     clear_btn.click(
-        lambda: ([], ""),
-        outputs=[chatbot, response_box]
+        lambda: ([], "", None),
+        outputs=[chatbot, response_box, agent_state]
     )
 
 # Launch the Gradio app on localhost with specified port
-finance_app.launch(server_name="127.0.0.1", server_port=7860)
+if __name__ == "__main__":
+    finance_app.launch(server_name="127.0.0.1", server_port=7860)
